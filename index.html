@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Atlas Neural Network — Operational Architecture</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Inter',system-ui,sans-serif;background:#06080f;color:#e2e8f0;overflow-x:hidden}
+html{scroll-behavior:smooth}
+
+/* ─── Nav ─── */
+.nav-glass{background:rgba(6,8,15,.88);backdrop-filter:blur(16px);border-bottom:1px solid rgba(59,130,246,.1)}
+
+/* ─── Hero ─── */
+.hero-bg{background:linear-gradient(160deg,#06080f 0%,#0c1222 30%,#111833 55%,#0c1222 80%,#06080f 100%);position:relative;overflow:hidden}
+.hero-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(59,130,246,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(59,130,246,.04) 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse 60% 50% at 50% 40%,black 20%,transparent 70%)}
+.hero-glow{position:absolute;border-radius:50%;filter:blur(100px);opacity:.1;animation:drift 15s ease-in-out infinite}
+@keyframes drift{0%,100%{transform:translate(0,0)}33%{transform:translate(20px,-15px)}66%{transform:translate(-15px,10px)}}
+
+/* ─── Generic ─── */
+.card{background:rgba(15,20,35,.6);backdrop-filter:blur(12px);border:1px solid rgba(59,130,246,.1);transition:all .3s ease}
+.card:hover{border-color:rgba(59,130,246,.3);transform:translateY(-3px);box-shadow:0 16px 40px rgba(0,0,0,.25)}
+.divider{height:1px;background:linear-gradient(90deg,transparent,rgba(59,130,246,.15),transparent)}
+.reveal{opacity:0;transform:translateY(24px);transition:all .65s cubic-bezier(.4,0,.2,1)}.reveal.visible{opacity:1;transform:translateY(0)}
+.reveal-d1{transition-delay:.1s}.reveal-d2{transition-delay:.2s}.reveal-d3{transition-delay:.3s}
+.code-block{background:#0d1117;border:1px solid rgba(59,130,246,.12);border-radius:12px;font-family:'Menlo','Monaco','Courier New',monospace;font-size:.82rem;line-height:1.7;overflow-x:auto;position:relative}
+.code-block .copy-btn{position:absolute;top:10px;right:10px;background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.25);color:#93c5fd;padding:3px 10px;border-radius:6px;font-size:.7rem;cursor:pointer;transition:.2s}
+.code-block .copy-btn:hover{background:rgba(59,130,246,.3)}
+.step-num{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:1.15rem;flex-shrink:0}
+.step-line{width:2px;background:linear-gradient(to bottom,rgba(59,130,246,.3),transparent);margin:0 auto}
+.auth-bar{height:7px;border-radius:4px;overflow:hidden;position:relative}
+.auth-bar::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.12),transparent);animation:shimmer 3s ease-in-out infinite}
+@keyframes shimmer{0%{transform:translateX(-100%)}100%{transform:translateX(100%)}}
+
+/* ═══════════ 3D CNN DIAGRAM ═══════════ */
+.cnn-scene{width:100%;overflow-x:auto;padding:50px 0 70px}
+.cnn-row{display:flex;align-items:center;justify-content:center;gap:0;min-width:1200px;padding:0 30px;position:relative}
+
+/* 3D block */
+.blk{position:relative;display:flex;flex-direction:column;align-items:center;flex-shrink:0;z-index:5;cursor:default}
+.blk-body{position:relative;transform-style:preserve-3d}
+.blk-front{border-radius:6px;display:flex;align-items:center;justify-content:center;position:relative;z-index:2}
+/* WHY: Side face uses a skewY transform to create the isometric depth illusion without needing actual 3D rendering */
+.blk-side{position:absolute;top:4px;right:-1px;transform:skewY(-30deg);transform-origin:top left;border-radius:0 4px 4px 0;z-index:1}
+.blk-top{position:absolute;top:-1px;left:4px;transform:skewX(-30deg);transform-origin:bottom left;border-radius:4px 4px 0 0;z-index:3}
+.blk-label{font-size:.6rem;font-weight:700;text-transform:uppercase;letter-spacing:.07em;margin-top:8px;text-align:center;color:#94a3b8}
+.blk-sub{font-size:.5rem;color:#64748b;text-align:center;max-width:140px;margin-top:2px;line-height:1.3}
+
+/* Connector */
+.conn{width:30px;height:2px;flex-shrink:0;position:relative;z-index:2}
+.conn-line{position:absolute;inset:0;border-radius:1px}
+.conn .dot{position:absolute;width:5px;height:5px;border-radius:50%;top:-1.5px;animation:flowR 2s linear infinite}
+@keyframes flowR{0%{left:-5px;opacity:0}10%{opacity:1}90%{opacity:1}100%{left:calc(100% + 5px);opacity:0}}
+
+/* Stage group */
+.stage{display:flex;align-items:center;gap:0;flex-shrink:0;position:relative}
+.stage-bracket{position:absolute;bottom:-28px;left:10px;right:10px;text-align:center}
+.stage-bracket-line{height:12px;border-left:1px solid rgba(59,130,246,.15);border-right:1px solid rgba(59,130,246,.15);border-bottom:1px solid rgba(59,130,246,.15);border-radius:0 0 6px 6px}
+.stage-bracket-label{font-size:.55rem;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:#475569;margin-top:2px}
+
+/* Brain */
+.brain-wrap{position:relative;flex-shrink:0;z-index:5}
+.brain-circle{width:130px;height:130px;border-radius:50%;background:radial-gradient(circle at 38% 35%,#1e40af,#1e3a8a 45%,#172554 85%);border:3px solid rgba(59,130,246,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.brain-circle::before{content:'';position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 30% 30%,rgba(96,165,250,.22),transparent 50%),radial-gradient(circle at 65% 60%,rgba(147,197,253,.1),transparent 40%);animation:bPulse 5s ease-in-out infinite}
+@keyframes bPulse{0%,100%{opacity:.6}50%{opacity:1}}
+.brain-ring{position:absolute;border-radius:50%;border:1.5px solid rgba(59,130,246,.1);animation:rPulse 4s ease-in-out infinite}
+@keyframes rPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.04);opacity:.4}}
+.brain-dot{position:absolute;width:2px;height:2px;border-radius:50%;background:rgba(147,197,253,.5);animation:bDot 4s ease-in-out infinite}
+@keyframes bDot{0%,100%{transform:translate(0,0);opacity:.3}25%{transform:translate(5px,-8px);opacity:.7}50%{transform:translate(-3px,6px);opacity:.4}75%{transform:translate(8px,3px);opacity:.6}}
+
+/* Backprop bar */
+.bp-bar{position:absolute;bottom:-50px;left:30px;right:30px;height:18px;display:flex;align-items:center;z-index:1}
+.bp-line{width:100%;height:1.5px;background:linear-gradient(270deg,rgba(239,68,68,.03),rgba(239,68,68,.2),rgba(239,68,68,.03));position:relative}
+.bp-line .bp-dot{position:absolute;width:5px;height:5px;border-radius:50%;background:#ef4444;box-shadow:0 0 6px rgba(239,68,68,.5);top:-1.5px;animation:flowL 3.5s linear infinite}
+@keyframes flowL{0%{right:-5px;opacity:0}10%{opacity:1}90%{opacity:1}100%{right:calc(100% + 5px);opacity:0}}
+
+/* Skip connection arc */
+.skip-arc{position:absolute;top:-24px;border:1.5px dashed rgba(245,158,11,.2);border-bottom:none;border-radius:999px 999px 0 0;z-index:1}
+
+/* Conv filter mini-bars */
+.filter-stack{display:flex;gap:2px;align-items:flex-end}
+.filter-bar{border-radius:3px;transition:.3s;position:relative;cursor:default}
+.filter-bar:hover{transform:scaleY(1.06);z-index:10;filter:brightness(1.3)}
+.filter-bar .ftip{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);background:rgba(6,8,15,.95);border:1px solid rgba(59,130,246,.25);border-radius:6px;padding:5px 10px;font-size:.6rem;font-weight:500;color:#cbd5e1;white-space:nowrap;opacity:0;pointer-events:none;transition:.2s;z-index:50}
+.filter-bar:hover .ftip{opacity:1}
+
+/* Cross-channel viz */
+.cross-ch{display:grid;gap:2px}
+.cross-cell{border-radius:2px;transition:.3s}
+
+@media print{body{background:#fff;color:#1e293b}}
+</style>
+</head>
+<body>
+
+<!-- ═══════ NAV ═══════ -->
+<nav class="nav-glass fixed top-0 w-full z-50">
+  <div class="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center font-bold text-sm text-white">A</div>
+      <span class="font-bold text-lg tracking-tight">Atlas Neural Network</span>
+    </div>
+    <div class="hidden md:flex items-center gap-6 text-sm text-slate-400">
+      <a href="#why" class="hover:text-white transition">Why CNN</a>
+      <a href="#arch" class="hover:text-white transition">Architecture</a>
+      <a href="#layers" class="hover:text-white transition">Layers</a>
+      <a href="#filters" class="hover:text-white transition">Filters</a>
+      <a href="#setup" class="hover:text-white transition">Setup</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ═══════ HERO ═══════ -->
+<section class="hero-bg min-h-[90vh] flex items-center justify-center relative pt-20">
+  <div class="hero-grid"></div>
+  <div class="hero-glow" style="width:400px;height:400px;background:#1d4ed8;top:-50px;left:15%"></div>
+  <div class="hero-glow" style="width:350px;height:350px;background:#7c3aed;bottom:-50px;right:20%;animation-delay:5s"></div>
+  <div class="relative z-10 text-center px-6 max-w-4xl">
+    <div class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-600/10 border border-blue-500/20 text-blue-300 text-sm mb-8">
+      <span class="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
+      CNN-Inspired Multi-Agent Architecture
+    </div>
+    <h1 class="text-5xl md:text-7xl font-black tracking-tight mb-6">
+      <span class="bg-gradient-to-r from-white via-blue-100 to-blue-300 bg-clip-text text-transparent">The Atlas</span><br>
+      <span class="bg-gradient-to-r from-blue-400 via-purple-400 to-blue-500 bg-clip-text text-transparent">Neural Network</span>
+    </h1>
+    <p class="text-xl md:text-2xl text-slate-300 mb-4 font-light leading-relaxed">
+      Three processing stages. Eight department filters.<br>
+      Cross-channel intelligence. One brain. Continuous learning.
+    </p>
+    <p class="text-slate-500 mb-10 max-w-2xl mx-auto text-sm leading-relaxed">
+      We flattened the org chart and rebuilt it as a convolutional neural network. Information flows through multiple processing stages — each stage extracts richer patterns, filters noise, and reduces dimensionality — until only the most important signals reach the Atlas Brain for strategic synthesis.
+    </p>
+    <div class="flex flex-wrap justify-center gap-4">
+      <a href="#arch" class="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 font-semibold transition-all hover:shadow-lg hover:shadow-blue-500/20 text-white">See the Architecture</a>
+      <a href="#setup" class="px-8 py-3 rounded-xl border border-slate-700 hover:border-blue-500 text-slate-300 hover:text-white font-semibold transition-all">Setup Guide</a>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════ WHY ═══════ -->
+<section id="why" class="py-24 px-6">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">Why a Convolutional Neural Network?</h2>
+      <p class="text-slate-400 max-w-2xl mx-auto">Data scientists already solved parallel processing, hierarchical feature extraction, cross-channel intelligence, and feedback learning. We're applying it to how Atlas makes decisions.</p>
+    </div>
+
+    <!-- The killer insight -->
+    <div class="card rounded-2xl p-8 mb-10 border-blue-500/15 reveal">
+      <h3 class="font-bold text-blue-300 mb-3">The Key CNN Insight for Organizations</h3>
+      <p class="text-slate-400 text-sm mb-4">In a CNN, each filter in <strong class="text-white">Layer 2</strong> doesn't just look at one feature map from Layer 1 — it looks across <strong class="text-white">ALL feature maps simultaneously</strong>. This is called <strong class="text-white">cross-channel convolution</strong>.</p>
+      <p class="text-slate-400 text-sm mb-4">For Atlas, this means interdepartmental communication isn't a meeting you schedule or a Slack message you send. It's <strong class="text-white">built into the architecture</strong>. When Stage 2 filters combine Finance signals + Operations signals + HR signals, that IS cross-department coordination — happening automatically, every cycle.</p>
+      <p class="text-slate-400 text-sm">No department operates in isolation. No agent goes rogue. The architecture itself enforces coordination.</p>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-6 mb-10">
+      <div class="card rounded-2xl p-7 reveal">
+        <div class="flex items-center gap-3 mb-4"><span class="text-red-400 text-lg">&#10005;</span><h3 class="font-bold text-red-300">Traditional Hierarchy</h3></div>
+        <ul class="space-y-2.5 text-sm text-slate-400">
+          <li class="flex gap-2"><span class="text-red-500/50">&#8226;</span>Sequential information flow up chains</li>
+          <li class="flex gap-2"><span class="text-red-500/50">&#8226;</span>Every decision bottlenecks at the top</li>
+          <li class="flex gap-2"><span class="text-red-500/50">&#8226;</span>Departments work in silos</li>
+          <li class="flex gap-2"><span class="text-red-500/50">&#8226;</span>No systematic learning from outcomes</li>
+          <li class="flex gap-2"><span class="text-red-500/50">&#8226;</span>Single points of failure</li>
+        </ul>
+      </div>
+      <div class="card rounded-2xl p-7 border-blue-500/15 reveal reveal-d1">
+        <div class="flex items-center gap-3 mb-4"><span class="text-blue-400 text-lg">&#10003;</span><h3 class="font-bold text-blue-300">CNN Architecture</h3></div>
+        <ul class="space-y-2.5 text-sm text-slate-400">
+          <li class="flex gap-2"><span class="text-blue-400/70">&#8226;</span><strong class="text-slate-300">Parallel filters</strong> — 8 depts process simultaneously</li>
+          <li class="flex gap-2"><span class="text-blue-400/70">&#8226;</span><strong class="text-slate-300">Cross-channel conv</strong> — interdept coordination is structural</li>
+          <li class="flex gap-2"><span class="text-blue-400/70">&#8226;</span><strong class="text-slate-300">Pooling</strong> — only strongest signals reach the top</li>
+          <li class="flex gap-2"><span class="text-blue-400/70">&#8226;</span><strong class="text-slate-300">Backpropagation</strong> — learns from every outcome</li>
+          <li class="flex gap-2"><span class="text-blue-400/70">&#8226;</span><strong class="text-slate-300">Dropout</strong> — cross-training prevents single failures</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card rounded-2xl p-5 reveal">
+      <div class="flex items-start gap-3">
+        <span class="text-lg mt-0.5">&#128218;</span>
+        <p class="text-slate-400 text-sm"><strong class="text-blue-300">Academically validated:</strong> Cameron Gordon's NeurIPS 2022 paper <em>"The Information Bottleneck Principle in Corporate Hierarchies"</em> formally proves corporate hierarchies function identically to deep neural networks — both compress information through layers with skip connections for exceptions.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider max-w-4xl mx-auto"></div>
+
+<!-- ═══════ ARCHITECTURE DIAGRAM ═══════ -->
+<section id="arch" class="py-24 px-6">
+  <div class="max-w-7xl mx-auto">
+    <div class="text-center mb-6 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">The Full Atlas CNN</h2>
+      <p class="text-slate-400 max-w-3xl mx-auto">Three processing stages, just like a production CNN. Blocks shrink as information is compressed and refined. Depth grows as richer patterns emerge. Notice how Stage 2 crosses all department channels — that's where interdepartmental intelligence happens.</p>
+    </div>
+
+    <!-- Legend -->
+    <div class="flex flex-wrap justify-center gap-x-5 gap-y-2 mb-4 text-[.65rem] text-slate-500 reveal">
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#1e3a5f"></span>Input</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#2563eb"></span>Conv Filters</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#047857"></span>BatchNorm</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#15803d"></span>ReLU</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#92400e"></span>MaxPool</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full" style="background:#1e40af"></span>FC / Brain</span>
+      <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded" style="background:#581c87"></span>Output</span>
+      <span class="flex items-center gap-1.5 text-red-400"><span class="w-4 h-0.5 rounded" style="background:rgba(239,68,68,.4)"></span>Backprop</span>
+      <span class="flex items-center gap-1.5 text-amber-400"><span class="w-4 h-0.5 rounded border-t border-dashed border-amber-500/40"></span>Skip conn</span>
+    </div>
+
+    <!-- The Diagram -->
+    <div class="reveal">
+      <div class="cnn-scene">
+        <div class="cnn-row" id="cnnRow">
+          <!-- Built by JS — see buildCNN() -->
+        </div>
+      </div>
+    </div>
+
+    <!-- Cross-channel explainer -->
+    <div class="max-w-4xl mx-auto mt-4">
+      <div class="card rounded-2xl p-7 reveal">
+        <div class="flex items-start gap-4">
+          <span class="text-xl">&#128260;</span>
+          <div>
+            <h4 class="font-bold text-blue-300 mb-2 text-sm">Cross-Channel Convolution = Interdepartmental Intelligence</h4>
+            <p class="text-slate-400 text-sm mb-3">In Stage 1, each department filter works independently — Finance sees financial patterns, Operations sees operational patterns. But in <strong class="text-white">Stage 2</strong>, every filter looks across <strong class="text-white">all 8 Stage-1 feature maps at once</strong>. This is where compound patterns emerge:</p>
+            <div class="grid sm:grid-cols-2 gap-3 text-xs">
+              <div class="p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+                <p class="text-blue-300 font-semibold mb-1">Finance + Operations =</p>
+                <p class="text-slate-400">"Facility financial stress" — cost spike coinciding with service delays</p>
+              </div>
+              <div class="p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+                <p class="text-blue-300 font-semibold mb-1">HR + Training =</p>
+                <p class="text-slate-400">"Workforce risk" — turnover spike with uncertified replacements</p>
+              </div>
+              <div class="p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+                <p class="text-blue-300 font-semibold mb-1">Data + IT/Security =</p>
+                <p class="text-slate-400">"System integrity risk" — quality metric drop with access anomalies</p>
+              </div>
+              <div class="p-3 rounded-lg bg-blue-500/5 border border-blue-500/10">
+                <p class="text-blue-300 font-semibold mb-1">R&D + Operations + Finance =</p>
+                <p class="text-slate-400">"Expansion opportunity" — market gap + delivery capacity + budget room</p>
+              </div>
+            </div>
+            <p class="text-slate-500 text-xs mt-3">By <strong class="text-slate-400">Stage 3</strong>, the network detects strategic-level patterns: "This facility is a candidate for service expansion" or "This region needs a leadership intervention." The Atlas Brain then synthesizes all Stage-3 features into unified decisions.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider max-w-4xl mx-auto"></div>
+
+<!-- ═══════ LAYER BY LAYER ═══════ -->
+<section id="layers" class="py-24 px-6">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">Layer by Layer</h2>
+      <p class="text-slate-400 max-w-2xl mx-auto">Every CNN layer has a direct operational analog. Here's what each one does in the Atlas network and why it exists.</p>
+    </div>
+    <div class="space-y-5" id="layerCards"></div>
+  </div>
+</section>
+
+<div class="divider max-w-4xl mx-auto"></div>
+
+<!-- ═══════ THE 8 FILTERS ═══════ -->
+<section id="filters" class="py-24 px-6">
+  <div class="max-w-6xl mx-auto">
+    <div class="text-center mb-12 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">The 8 Department Filters</h2>
+      <p class="text-slate-400 max-w-2xl mx-auto">Each department is a convolutional filter — a specialized lens that processes the same raw data and detects domain-specific patterns. Find your department below.</p>
+    </div>
+    <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4" id="filterGrid"></div>
+  </div>
+</section>
+
+<div class="divider max-w-4xl mx-auto"></div>
+
+<!-- ═══════ ACTIVATION = AUTHORITY ═══════ -->
+<section id="authority" class="py-24 px-6">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-12 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">Activation Function = Authority Levels</h2>
+      <p class="text-slate-400 max-w-2xl mx-auto">ReLU zeroes out weak signals and passes strong ones. Our authority levels do the same: routine matters are handled automatically, significant decisions escalate to the right human.</p>
+    </div>
+    <div class="space-y-3" id="authLevels"></div>
+    <div class="mt-8 card rounded-2xl p-5 border-red-500/10 reveal">
+      <div class="flex items-start gap-3">
+        <span class="text-lg">&#9888;</span>
+        <p class="text-slate-400 text-sm"><strong class="text-red-300">Safety:</strong> Unanswered approvals default to <strong class="text-white">no action</strong>. The network never auto-approves. Delayed decision > wrong decision.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="divider max-w-4xl mx-auto"></div>
+
+<!-- ═══════ SETUP ═══════ -->
+<section id="setup" class="py-24 px-6">
+  <div class="max-w-4xl mx-auto">
+    <div class="text-center mb-14 reveal">
+      <h2 class="text-3xl md:text-4xl font-bold mb-4">Setup Guide</h2>
+      <p class="text-slate-400">Get your department filter connected to the Atlas Neural Network. ~15 minutes.</p>
+    </div>
+    <div class="card rounded-2xl p-6 mb-10 reveal">
+      <h3 class="font-bold mb-3 text-sm flex items-center gap-2"><span class="text-amber-400">!</span> Prerequisites</h3>
+      <div class="grid sm:grid-cols-2 gap-2 text-sm text-slate-400">
+        <span class="flex gap-2"><span class="text-blue-400">&#10003;</span>macOS, Linux, or Windows WSL2</span>
+        <span class="flex gap-2"><span class="text-blue-400">&#10003;</span>Admin access (Homebrew)</span>
+        <span class="flex gap-2"><span class="text-blue-400">&#10003;</span>Atlas email address</span>
+        <span class="flex gap-2"><span class="text-blue-400">&#10003;</span>Your dept config from Eric</span>
+      </div>
+    </div>
+    <div id="setupSteps"></div>
+  </div>
+</section>
+
+<!-- ═══════ FOOTER ═══════ -->
+<footer class="py-14 px-6 border-t border-slate-800/40">
+  <div class="max-w-4xl mx-auto text-center">
+    <div class="flex items-center justify-center gap-3 mb-3">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-blue-800 flex items-center justify-center font-bold text-xs text-white">A</div>
+      <span class="font-bold">Atlas Neural Network</span>
+    </div>
+    <p class="text-slate-500 text-sm mb-3">Atlas Mobility 2026 — Internal</p>
+    <p class="text-slate-600 text-xs">Questions? Eric or #atlas-agents on Slack</p>
+  </div>
+</footer>
+
+<!-- ═══════════════════ JS ═══════════════════ -->
+<script>
+// ─── Department Data ───
+const depts = [
+  {id:'finance',label:'FIN',full:'Finance',emoji:'&#128176;',people:['Matthias Schmuecker'],model:'Opus',
+   detects:['Cost patterns','Revenue anomalies','Cash flow signals','Budget variances','Contract economics'],
+   outputs:['Financial reports','Variance analysis','Forecasts','ROI models','Board materials'],
+   auto:['Routine reports','Variance analysis','Budget templates'],
+   ceo:['Budget >$10K','Pricing changes','Capex >$5K']},
+  {id:'data',label:'DATA',full:'Data & Analytics',emoji:'&#128202;',people:['Vicki Huber (CNO)'],model:'Opus',
+   detects:['Clinical outcome trends','HAPI/falls patterns','Cross-dept correlations','Statistical anomalies','Benchmarks'],
+   outputs:['Trend reports','Clinical dashboards','Predictive scores','Quality metrics'],
+   auto:['Data summaries','Trend analysis','Anomaly flags'],
+   ceo:['Protocol changes','Clinical services','Claims in marketing']},
+  {id:'training',label:'TRAIN',full:'Training',emoji:'&#128105;&#8205;&#127979;',people:['Cory Barber'],model:'Sonnet',
+   detects:['Skill gaps','Compliance needs','Learning outcomes','Cert expirations','Onboarding issues'],
+   outputs:['Completion metrics','Curriculum updates','Timelines','Competency assessments'],
+   auto:['Draft materials','Completion reports','Curriculum recs'],
+   ceo:['Cert changes','New programs','Client timelines']},
+  {id:'techprod',label:'TECH',full:'Tech / Product',emoji:'&#128241;',people:['David Genske','Richa Hussain'],model:'Opus',
+   detects:['Product-market fit','Feature requests','Tech debt','Platform health','Competitive gaps'],
+   outputs:['Roadmap updates','Feature specs','Platform metrics','Release notes'],
+   auto:['Product specs','Backlog work','Usage reports'],
+   ceo:['Roadmap changes','Architecture','Vendor selections']},
+  {id:'ops',label:'OPS',full:'Operations / Service',emoji:'&#128170;',people:['Jody Crowley','Daniel Watts','Scott Meister'],model:'Sonnet',
+   detects:['Service patterns','Coverage gaps','Equipment utilization','Transport bottlenecks','Facility outliers'],
+   outputs:['Coverage reports','Staffing recs','Facility scorecards','Equipment status'],
+   auto:['Operational reports','Staffing within headcount','Coverage alerts'],
+   ceo:['Headcount increases','Capex requests','Safety incidents']},
+  {id:'hr',label:'HR',full:'Recruiting / HR',emoji:'&#128101;',people:['Tyler Rey'],model:'Sonnet',
+   detects:['Talent pipeline','Retention risks','Culture indicators','Compliance gaps','Turnover trends'],
+   outputs:['Workforce analytics','Hiring pipeline','Turnover reports','Compliance status'],
+   auto:['Workforce reports','Job drafts','Policy Q&A'],
+   ceo:['New positions','Comp changes','Policy changes']},
+  {id:'itsec',label:'SEC',full:'IT / Security',emoji:'&#128274;',people:['Infrastructure & Compliance'],model:'Opus',
+   detects:['Threat patterns','HIPAA gaps','Infra health','Access anomalies','Vendor risks'],
+   outputs:['Security audits','HIPAA reports','Incident reports','Access control'],
+   auto:['Security monitoring','Compliance reports','Vuln flags'],
+   ceo:['Security policy','Vendor approvals','Data handling']},
+  {id:'rd',label:'R&D',full:'R&D / Prototyping',emoji:'&#129514;',people:['Lydia George','JB Leeming'],model:'Opus',
+   detects:['Innovation opps','Market gaps','Tech feasibility','Competitive moves','Growth signals'],
+   outputs:['Prototype evals','Market analysis','Competitive intel','Proposals'],
+   auto:['Market research','Competitive analysis','Content drafts'],
+   ceo:['New products','Partnerships','Pricing strategies']}
+];
+
+// ─── Colors ───
+const C = {
+  input:'#1e3a5f', inputB:'#2563eb22',
+  conv:'#2563eb', convDark:'#1d4ed8',
+  bn:'#047857', bnDark:'#065f46',
+  relu:'#15803d', reluDark:'#166534',
+  pool:'#92400e', poolDark:'#78350f',
+  brain:'#1e40af',
+  out:'#581c87', outDark:'#4c1d95',
+  skip:'rgba(245,158,11,.2)',
+  bp:'rgba(239,68,68,.3)'
+};
+
+// ─── Build CNN Diagram ───
+function buildCNN(){
+  const row = document.getElementById('cnnRow');
+  row.innerHTML = '';
+
+  // Helper: 3D block
+  function blk3d(w,h,d,fc,sc,tc,label,sub,extra=''){
+    return `<div class="blk">
+      <div class="blk-body" style="width:${w}px;height:${h}px">
+        <div class="blk-front" style="width:${w}px;height:${h}px;background:linear-gradient(180deg,${fc},${sc});">${extra}</div>
+        <div class="blk-side" style="width:${d}px;height:${h-8}px;background:linear-gradient(180deg,${sc},${fc});opacity:.5"></div>
+        <div class="blk-top" style="width:${w-8}px;height:${d}px;background:${tc};opacity:.3"></div>
+      </div>
+      <div class="blk-label">${label}</div>
+      ${sub?`<div class="blk-sub">${sub}</div>`:''}
+    </div>`;
+  }
+
+  // Helper: connector with particles
+  function conn(w,color,delays=[]){
+    let dots = delays.map(d=>`<div class="dot" style="background:${color};box-shadow:0 0 5px ${color};animation-delay:${d}s"></div>`).join('');
+    return `<div class="conn" style="width:${w}px"><div class="conn-line" style="background:linear-gradient(90deg,${color}33,${color}88,${color}33)"></div>${dots}</div>`;
+  }
+
+  // Helper: filter stack (conv layer)
+  function filterStack(height, items, depth){
+    let bars = items.map((it,i)=>`<div class="filter-bar" style="width:${depth}px;height:${height - i*2}px;background:linear-gradient(180deg,${C.conv}dd,${C.convDark}aa);border:1px solid ${C.conv}44"><div class="ftip">${it.emoji} ${it.full}</div></div>`).join('');
+    return `<div class="filter-stack">${bars}</div>`;
+  }
+
+  // Build pipeline
+  let html = '';
+
+  // ── INPUT ──
+  html += blk3d(45,280,14,C.input,'#172554','#1e3a8a','Input','All raw signals','<span style="writing-mode:vertical-rl;font-size:.55rem;font-weight:700;color:#60a5fa88">RAW DATA</span>');
+
+  html += conn(28,'#3b82f6',[0,.9]);
+
+  // ═══ STAGE 1: Department-Level Detection ═══
+  html += `<div class="stage" id="stage1">`;
+
+  // Conv1 — 8 department filters
+  html += `<div class="blk"><div class="blk-body">${filterStack(240,depts,14)}</div><div class="blk-label" style="color:${C.conv}">Conv1</div><div class="blk-sub">8 dept filters<br>parallel processing</div></div>`;
+
+  html += conn(14,'#047857',[.2]);
+
+  // BatchNorm1
+  html += blk3d(22,230,10,C.bn,C.bnDark,C.bn,'BNorm','Calibrate signals','');
+
+  html += conn(14,'#15803d',[.4]);
+
+  // ReLU1
+  html += blk3d(28,220,10,C.relu,C.reluDark,C.relu,'ReLU','L0-L5 gates','');
+
+  html += conn(14,'#92400e',[.1]);
+
+  // Pool1
+  html += blk3d(30,170,12,C.pool,C.poolDark,C.pool,'Pool','Keep strongest','');
+
+  html += `<div class="stage-bracket"><div class="stage-bracket-line"></div><div class="stage-bracket-label">Stage 1 — Department Detection</div></div></div>`;
+
+  html += conn(22,'#3b82f6',[0,1.1]);
+
+  // ═══ STAGE 2: Cross-Department Intelligence ═══
+  html += `<div class="stage" id="stage2">`;
+
+  // Conv2 — cross-channel (wider/deeper, shorter)
+  html += `<div class="blk">
+    <div class="blk-body" style="width:50px;height:160px">
+      <div class="blk-front" style="width:50px;height:160px;background:linear-gradient(180deg,#3b82f6,#2563eb);border-radius:6px;display:flex;align-items:center;justify-content:center">
+        <span style="writing-mode:vertical-rl;font-size:.5rem;font-weight:700;color:#bfdbfe88;letter-spacing:.05em">CROSS-CHANNEL</span>
+      </div>
+      <div class="blk-side" style="width:22px;height:152px;background:linear-gradient(180deg,#2563eb,#1d4ed8);opacity:.5"></div>
+      <div class="blk-top" style="width:42px;height:22px;background:#3b82f6;opacity:.3"></div>
+    </div>
+    <div class="blk-label" style="color:#60a5fa">Conv2</div>
+    <div class="blk-sub">Cross-dept filters<br>combines all 8 channels</div>
+  </div>`;
+
+  html += conn(14,'#047857',[.3]);
+  html += blk3d(20,150,16,C.bn,C.bnDark,C.bn,'BNorm','','');
+  html += conn(14,'#15803d',[.5]);
+  html += blk3d(24,140,16,C.relu,C.reluDark,C.relu,'ReLU','','');
+  html += conn(14,'#92400e',[.2]);
+  html += blk3d(26,110,18,C.pool,C.poolDark,C.pool,'Pool','','');
+
+  html += `<div class="stage-bracket"><div class="stage-bracket-line"></div><div class="stage-bracket-label">Stage 2 — Cross-Dept Intelligence</div></div></div>`;
+
+  html += conn(22,'#3b82f6',[.3,1.3]);
+
+  // ═══ STAGE 3: Strategic Patterns ═══
+  html += `<div class="stage" id="stage3">`;
+
+  html += `<div class="blk">
+    <div class="blk-body" style="width:44px;height:100px">
+      <div class="blk-front" style="width:44px;height:100px;background:linear-gradient(180deg,#6366f1,#4f46e5);border-radius:6px;display:flex;align-items:center;justify-content:center">
+        <span style="writing-mode:vertical-rl;font-size:.5rem;font-weight:700;color:#c7d2fe66;letter-spacing:.05em">STRATEGIC</span>
+      </div>
+      <div class="blk-side" style="width:30px;height:92px;background:linear-gradient(180deg,#4f46e5,#4338ca);opacity:.5"></div>
+      <div class="blk-top" style="width:36px;height:30px;background:#6366f1;opacity:.3"></div>
+    </div>
+    <div class="blk-label" style="color:#818cf8">Conv3</div>
+    <div class="blk-sub">Strategic patterns<br>org-level insights</div>
+  </div>`;
+
+  html += conn(14,'#15803d',[.4]);
+  html += blk3d(20,90,24,C.relu,C.reluDark,C.relu,'ReLU','','');
+  html += conn(14,'#92400e',[.1]);
+  html += blk3d(22,70,26,C.pool,C.poolDark,C.pool,'Pool','','');
+
+  html += `<div class="stage-bracket"><div class="stage-bracket-line"></div><div class="stage-bracket-label">Stage 3 — Strategic Abstraction</div></div></div>`;
+
+  html += conn(24,'#6366f1',[.2,1]);
+
+  // ═══ FLATTEN + ATLAS BRAIN (FC) ═══
+  html += `<div class="blk" style="margin:0 4px">
+    <div style="width:10px;height:60px;background:linear-gradient(180deg,#4338ca44,#4338ca11);border-radius:3px;display:flex;align-items:center;justify-content:center">
+      <span style="writing-mode:vertical-rl;font-size:.4rem;color:#818cf855;font-weight:700">FLAT</span>
+    </div>
+    <div class="blk-sub" style="font-size:.45rem">Flatten</div>
+  </div>`;
+
+  html += conn(16,'#1e40af',[.1]);
+
+  // Brain
+  html += `<div class="brain-wrap">
+    <div class="brain-ring" style="inset:-10px"></div>
+    <div class="brain-ring" style="inset:-22px;border-color:rgba(59,130,246,.06);animation-delay:1.5s"></div>
+    <div class="brain-circle">
+      <div class="brain-dot" style="top:22%;left:28%"></div>
+      <div class="brain-dot" style="top:38%;left:58%;animation-delay:.8s"></div>
+      <div class="brain-dot" style="top:58%;left:32%;animation-delay:1.5s"></div>
+      <div class="brain-dot" style="top:32%;left:48%;animation-delay:2.2s"></div>
+      <div class="brain-dot" style="top:52%;left:62%;animation-delay:3s"></div>
+      <div class="brain-dot" style="top:68%;left:42%;animation-delay:.4s"></div>
+      <span class="relative z-10 text-xl font-black text-white tracking-wider" style="text-shadow:0 2px 12px rgba(96,165,250,.4)">ATLAS</span>
+      <span class="relative z-10 text-[.5rem] text-blue-300 font-semibold tracking-widest mt-0.5">BRAIN</span>
+    </div>
+    <div class="blk-label" style="color:#60a5fa;margin-top:14px">Fully Connected</div>
+    <div class="blk-sub">Synthesizes all features<br>into unified decisions</div>
+  </div>`;
+
+  html += conn(20,'#7c3aed',[.3]);
+
+  // Output
+  html += blk3d(40,80,14,C.out,C.outDark,'#7c3aed','Output','Decisions +<br>confidence scores','<span style="writing-mode:vertical-rl;font-size:.5rem;font-weight:700;color:#c084fc66">SOFTMAX</span>');
+
+  // Backprop bar
+  html += `<div class="bp-bar">
+    <div class="bp-line">
+      <div class="bp-dot" style="animation-delay:0s"></div>
+      <div class="bp-dot" style="animation-delay:1.7s"></div>
+    </div>
+  </div>`;
+
+  row.innerHTML = html;
+}
+buildCNN();
+
+// ─── Layer Cards ───
+const layerData = [
+  {icon:'IN',iconBg:'#1e3a5f22',iconColor:'#60a5fa',title:'Input Layer — Raw Organizational Signals',
+   desc:'All data enters: facility metrics, financials, patient outcomes (aggregate), market signals, employee data, security events, R&D results. Every department sees the same raw data — just like every CNN filter processes the same input image.',
+   cnn:'A 224x224x3 pixel image entering the network.'},
+  {icon:'C1',iconBg:'#2563eb18',iconColor:'#3b82f6',title:'Conv1 — 8 Department Filters (Parallel)',
+   desc:'Each department is a specialized filter that scans the raw data for domain-specific patterns. Finance detects cost anomalies. Operations detects coverage gaps. All 8 run simultaneously — this is parallel processing, not sequential hierarchy. Each produces a feature map of extracted insights.',
+   cnn:'First conv layer: 64 filters detecting edges, textures, gradients. Each filter shared across all spatial positions (= consistent policies across all facilities).'},
+  {icon:'BN',iconBg:'#04785718',iconColor:'#10b981',title:'Batch Normalization — Communication Calibration',
+   desc:'Keeps signals from all departments in a consistent, comparable range. Without this, one department\'s outputs could dominate or drown out others. BatchNorm ensures every department\'s feature map is normalized before the next stage processes it.',
+   cnn:'Normalizes activations to zero-mean, unit-variance within each mini-batch. Enables higher learning rates and prevents cascading signal degradation.'},
+  {icon:'&#402;',iconBg:'#15803d18',iconColor:'#22c55e',title:'ReLU — Decision Gates (Authority Levels L0–L5)',
+   desc:'Signals that are significant (positive) pass through at full strength. Routine, within-normal-range signals get zeroed out. This is the authority system: L0 decisions pass automatically, L3 needs your approval, L5 requires full human judgment. Half of all signals are blocked — only what matters propagates.',
+   cnn:'f(x) = max(0, x). Introduces nonlinearity. Without it, the entire multi-layer network would collapse into a single linear transformation.'},
+  {icon:'&#8595;',iconBg:'#92400e18',iconColor:'#f59e0b',title:'Max Pooling — Prioritization',
+   desc:'From each feature map, keep only the strongest signal in each region. This is dimensionality reduction: the CEO doesn\'t see every transaction. Only the most critical findings survive. The block is physically smaller — less data, higher quality.',
+   cnn:'2x2 max pool with stride 2. Discards 75% of spatial data, preserving the maximum activation in each region.'},
+  {icon:'C2',iconBg:'#3b82f618',iconColor:'#60a5fa',title:'Conv2 — Cross-Department Intelligence (THE KEY LAYER)',
+   desc:'This is where the magic happens. Each Conv2 filter looks across ALL 8 department feature maps simultaneously. A single filter might combine Finance signals + Operations signals + HR signals to detect "facility under stress." This cross-channel convolution IS interdepartmental communication — it\'s not a meeting, it\'s architecture. The system cannot NOT coordinate.',
+   cnn:'Second conv layer: each filter has depth matching the number of channels from the previous layer, reading across ALL feature maps to detect compound patterns.'},
+  {icon:'C3',iconBg:'#6366f118',iconColor:'#818cf8',title:'Conv3 — Strategic Pattern Recognition',
+   desc:'Even deeper combinations. By this layer, the network detects organizational-level patterns: "This region is a candidate for expansion." "This facility needs leadership intervention." "This market segment is underserved." These are the strategic insights that no single department could produce alone.',
+   cnn:'Deep conv layers: filters respond to entire objects (faces, cars), not just edges. Receptive field now covers most of the original input.'},
+  {icon:'FC',iconBg:'#1e40af18',iconColor:'#3b82f6',title:'Fully Connected — The Atlas Brain',
+   desc:'All strategic-level features are flattened and fed into the Atlas Brain, where every feature connects to every decision neuron. This is the transition from spatial pattern recognition to abstract reasoning. The brain sees the complete picture and produces decisions with confidence scores.',
+   cnn:'FC layer: every neuron connected to every feature. The shift from "where is the pattern?" to "what does it mean?"'},
+  {icon:'&#8594;',iconBg:'#581c8718',iconColor:'#a855f7',title:'Output — Decisions with Confidence (Softmax)',
+   desc:'Like softmax, decisions come with confidence scores. "87% confidence: approve the expansion." "94% confidence: escalate to legal." Transparency about certainty enables better human judgment on L4-L5 decisions.',
+   cnn:'Softmax converts logits to probability distribution. Each output neuron represents a possible classification.'},
+  {icon:'&#8592;',iconBg:'#ef444418',iconColor:'#ef4444',title:'Backpropagation — Organizational Learning',
+   desc:'When a decision produces a bad outcome, the error signal propagates backward through the entire network. The Brain adjusts how it weighs inputs. Conv3 adjusts its strategic patterns. Conv2 adjusts cross-department combinations. Conv1 adjusts department filters. Every failure makes every layer smarter. This is the mechanism most organizations completely lack.',
+   cnn:'Chain rule: dL/dx propagates from output to input, adjusting every weight. This is what makes neural networks learn.'},
+  {icon:'&#8631;',iconBg:'#f59e0b18',iconColor:'#f59e0b',title:'Skip Connections — Emergency Escalation (ResNet)',
+   desc:'Critical signals bypass the normal conv → activation → pooling pipeline and go directly to the Atlas Brain. Safety incidents, data breaches, client contract risks. Like ResNet, this prevents signal degradation on urgent matters and guarantees the original information arrives intact.',
+   cnn:'Residual connections: y = F(x) + x. The +1 gradient term prevents vanishing gradients even in 1000-layer networks.'},
+  {icon:'&#10005;',iconBg:'#64748b18',iconColor:'#94a3b8',title:'Dropout — Cross-Training & Redundancy',
+   desc:'During training, random neurons are deactivated, forcing the network to build redundant pathways. Organizationally: cross-train team members, ensure no single person or department is a single point of failure. If any filter goes offline, the network still functions.',
+   cnn:'Randomly deactivates 50% of neurons per training step. Prevents co-adaptation and acts as implicit ensemble.'}
+];
+const lcEl = document.getElementById('layerCards');
+layerData.forEach(l => {
+  lcEl.innerHTML += `<div class="card rounded-2xl p-6 reveal">
+    <div class="flex items-start gap-4">
+      <div class="w-11 h-11 rounded-xl flex items-center justify-center font-black text-sm flex-shrink-0" style="background:${l.iconBg};color:${l.iconColor}">${l.icon}</div>
+      <div>
+        <h3 class="font-bold text-sm mb-2" style="color:${l.iconColor}">${l.title}</h3>
+        <p class="text-slate-400 text-sm mb-2">${l.desc}</p>
+        <p class="text-xs text-slate-600"><strong class="text-slate-500">CNN:</strong> ${l.cnn}</p>
+      </div>
+    </div>
+  </div>`;
+});
+
+// ─── Filter Cards ───
+const fg = document.getElementById('filterGrid');
+depts.forEach(d => {
+  fg.innerHTML += `<div class="card rounded-2xl p-5 reveal">
+    <div class="flex items-center gap-2.5 mb-3">
+      <div class="w-10 h-10 rounded-full flex items-center justify-center text-lg" style="background:${C.conv}18;border:1px solid ${C.conv}33">${d.emoji}</div>
+      <div><h3 class="font-bold text-sm">${d.full}</h3><p class="text-xs text-slate-500">${d.people.join(', ')}</p></div>
+    </div>
+    <span class="inline-block text-[.6rem] px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/15 mb-3">Claude ${d.model}</span>
+    <details class="mb-1.5"><summary class="text-xs font-medium text-slate-300 cursor-pointer hover:text-white">Pattern Detection</summary>
+      <ul class="mt-1.5 space-y-0.5">${d.detects.map(x=>`<li class="text-xs text-slate-400 flex gap-1.5"><span class="text-blue-400 flex-shrink-0">&#9673;</span>${x}</li>`).join('')}</ul></details>
+    <details class="mb-1.5"><summary class="text-xs font-medium text-slate-300 cursor-pointer hover:text-white">Feature Map Output</summary>
+      <ul class="mt-1.5 space-y-0.5">${d.outputs.map(x=>`<li class="text-xs text-slate-400 flex gap-1.5"><span class="text-green-400 flex-shrink-0">&#8594;</span>${x}</li>`).join('')}</ul></details>
+    <details class="mb-1.5"><summary class="text-xs font-medium text-slate-300 cursor-pointer hover:text-white">Autonomous (L0–L2)</summary>
+      <ul class="mt-1.5 space-y-0.5">${d.auto.map(x=>`<li class="text-xs text-slate-400 flex gap-1.5"><span class="text-green-400 flex-shrink-0">&#10003;</span>${x}</li>`).join('')}</ul></details>
+    <details><summary class="text-xs font-medium text-slate-300 cursor-pointer hover:text-white">CEO Approval (L4+)</summary>
+      <ul class="mt-1.5 space-y-0.5">${d.ceo.map(x=>`<li class="text-xs text-slate-400 flex gap-1.5"><span class="text-purple-400 flex-shrink-0">&#9650;</span>${x}</li>`).join('')}</ul></details>
+  </div>`;
+});
+
+// ─── Auth Levels ───
+const auth = [
+  {lv:'L0',name:'Autonomous',c:'#22c55e',t:'Immediate',w:'100%',ex:'Reports, research, dashboards'},
+  {lv:'L1',name:'Inform',c:'#10b981',t:'1 hour',w:'83%',ex:'Draft content, flag anomalies'},
+  {lv:'L2',name:'Peer Review',c:'#3b82f6',t:'4 hours',w:'67%',ex:'Cross-dept validation'},
+  {lv:'L3',name:'Manager',c:'#6366f1',t:'24 hours',w:'50%',ex:'Expenses $500–$5K, job posts'},
+  {lv:'L4',name:'CEO',c:'#8b5cf6',t:'48 hours',w:'33%',ex:'$5K–$25K, pricing, protocols'},
+  {lv:'L5',name:'Human Only',c:'#ef4444',t:'Human',w:'17%',ex:'Terminations, adverse events, >$25K'}
+];
+const aEl = document.getElementById('authLevels');
+auth.forEach(a => {
+  aEl.innerHTML += `<div class="card rounded-xl p-4 reveal">
+    <div class="flex items-center gap-4">
+      <div class="w-10 h-10 rounded-lg flex items-center justify-center font-black text-xs flex-shrink-0" style="background:${a.c}15;color:${a.c}">${a.lv}</div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-2 mb-1"><span class="font-bold text-sm" style="color:${a.c}">${a.name}</span><span class="text-[.55rem] px-1.5 py-0.5 rounded-full border" style="color:${a.c};border-color:${a.c}33;background:${a.c}08">${a.t}</span></div>
+        <div class="auth-bar mb-1" style="width:${a.w};background:${a.c}30"></div>
+        <p class="text-xs text-slate-500 truncate">${a.ex}</p>
+      </div>
+    </div>
+  </div>`;
+});
+
+// ─── Setup Steps ───
+const steps = [
+  {n:1,t:'Install Node.js',d:'Runtime for the agent system (v20+).',c:'brew install node && node --version'},
+  {n:2,t:'Install Claude Code CLI',d:'The engine powering each filter.',c:'npm install -g @anthropic-ai/claude-code && claude --version'},
+  {n:3,t:'Authenticate',d:'Connect to Atlas workspace.',c:'claude\n# Or: export ANTHROPIC_API_KEY="sk-ant-..."'},
+  {n:4,t:'Clone Repo',d:'All configs and the brain connector.',c:'git clone https://github.com/atlas-mobility/atlas-agents.git\ncd atlas-agents && npm install'},
+  {n:5,t:'Configure Your Filter',d:'Set your department and connectors.',c:'cp configs/example.env .env\n# DEPARTMENT="finance"\n# OPERATOR="Matthias Schmuecker"\n# ATLAS_BRAIN_URL="https://brain.atlas.internal"'},
+  {n:6,t:'Connect to Network',d:'Launch and connect to the Atlas Brain.',c:'npm run agent\n# ✓ Connected to Atlas Brain\n# ✓ Filter: Finance\n# ✓ Activation: L0-L3 auto'},
+  {n:7,t:'Verify',d:'Confirm connection.',c:'npm run health-check\n# ✓ Brain: connected\n# ✓ Backprop: active\n# ✓ All systems go.',last:true}
+];
+const sEl = document.getElementById('setupSteps');
+steps.forEach(s => {
+  sEl.innerHTML += `<div class="flex gap-5 reveal">
+    <div class="flex flex-col items-center">
+      <div class="step-num ${s.last?'bg-green-600/20 text-green-400 border-2 border-green-500/25':'bg-blue-600/20 text-blue-400 border-2 border-blue-500/25'}">${s.n}</div>
+      ${s.last?'':'<div class="step-line h-full min-h-[24px]"></div>'}
+    </div>
+    <div class="pb-8 flex-1">
+      <h3 class="font-bold mb-1 text-sm">${s.t}</h3>
+      <p class="text-slate-400 text-xs mb-2">${s.d}</p>
+      <div class="code-block p-3"><button class="copy-btn" onclick="copyCode(this)">Copy</button><pre>${s.c}</pre></div>
+      ${s.last?'<div class="mt-2 p-2.5 rounded-lg bg-green-500/10 border border-green-500/15 text-xs text-green-300 font-medium">Your filter is live on the Atlas Neural Network.</div>':''}
+    </div>
+  </div>`;
+});
+
+// ─── Scroll reveal ───
+const obs = new IntersectionObserver(e => {
+  e.forEach(el => { if(el.isIntersecting) el.target.classList.add('visible') });
+},{threshold:.08,rootMargin:'0px 0px -40px 0px'});
+document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+
+// ─── Copy ───
+function copyCode(btn){
+  navigator.clipboard.writeText(btn.parentElement.querySelector('pre').innerText).then(()=>{btn.textContent='Copied!';setTimeout(()=>btn.textContent='Copy',2000)});
+}
+
+// ─── Nav highlight ───
+window.addEventListener('scroll',()=>{
+  let c='';document.querySelectorAll('section[id]').forEach(s=>{if(scrollY>=s.offsetTop-100)c=s.id});
+  document.querySelectorAll('nav a').forEach(a=>a.classList.toggle('text-white',a.getAttribute('href')==='#'+c));
+});
+</script>
+</body>
+</html>
