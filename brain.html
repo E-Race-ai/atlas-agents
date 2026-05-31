@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Atlas Brain — Middle-Out Intelligence Architecture</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', system-ui, sans-serif;
+  background: #06080f;
+  color: #e2e8f0;
+  overflow-x: hidden;
+  min-height: 100vh;
+}
+
+/* ─── Background Effects ─── */
+.page-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  /* WHY: Layered radial gradients create depth without images */
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 45%, rgba(30, 58, 138, 0.12) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 30% at 30% 30%, rgba(109, 40, 217, 0.08) 0%, transparent 50%),
+    radial-gradient(ellipse 40% 30% at 70% 70%, rgba(59, 130, 246, 0.06) 0%, transparent 50%),
+    #06080f;
+}
+
+.grid-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-image:
+    linear-gradient(rgba(59, 130, 246, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(59, 130, 246, 0.03) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black 20%, transparent 70%);
+}
+
+/* ─── Navigation ─── */
+.nav {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 100;
+  padding: 16px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(6, 8, 15, 0.85);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.1);
+}
+
+.nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: #e2e8f0;
+}
+
+.nav-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #3b82f6, #7c3aed);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 16px;
+  color: white;
+}
+
+.nav-title {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+
+.nav-links {
+  display: flex;
+  gap: 24px;
+  list-style: none;
+}
+
+.nav-links a {
+  color: #94a3b8;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 0.2s;
+}
+
+.nav-links a:hover { color: #60a5fa; }
+
+/* ─── Hero Header ─── */
+.hero {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 140px 24px 20px;
+}
+
+.hero-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 100px;
+  padding: 6px 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #60a5fa;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 24px;
+}
+
+.hero h1 {
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  margin-bottom: 16px;
+}
+
+.hero h1 .gradient-text {
+  background: linear-gradient(135deg, #3b82f6 0%, #a78bfa 50%, #7c3aed 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.hero p {
+  font-size: clamp(1rem, 2vw, 1.15rem);
+  color: #94a3b8;
+  max-width: 640px;
+  margin: 0 auto;
+  line-height: 1.6;
+}
+
+/* ─── Hub & Spoke Diagram ─── */
+.diagram-container {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 40px 24px 80px;
+}
+
+.hub-spoke {
+  position: relative;
+  /* WHY: Fixed dimensions ensure consistent spoke positioning across viewports */
+  width: 720px;
+  height: 720px;
+  animation: breathe 8s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.015); }
+}
+
+/* ─── Connection Lines (SVG) ─── */
+.connections-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.spoke-line {
+  stroke: rgba(59, 130, 246, 0.25);
+  stroke-width: 2;
+  transition: stroke 0.3s, stroke-width 0.3s;
+}
+
+/* WHY: Animated dash offset creates the "data flowing" pulse along each spoke */
+.spoke-pulse {
+  stroke: url(#pulseGrad);
+  stroke-width: 3;
+  stroke-dasharray: 8 40;
+  animation: flowPulse 3s linear infinite;
+  opacity: 0.7;
+}
+
+@keyframes flowPulse {
+  0% { stroke-dashoffset: 48; }
+  100% { stroke-dashoffset: 0; }
+}
+
+/* ─── Center Brain ─── */
+.brain-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  width: 180px;
+  height: 180px;
+}
+
+.brain-ring-outer {
+  position: absolute;
+  inset: -20px;
+  border-radius: 50%;
+  border: 2px solid rgba(59, 130, 246, 0.15);
+  animation: ringPulse 4s ease-in-out infinite;
+}
+
+.brain-ring-inner {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 1px solid rgba(124, 58, 237, 0.2);
+  animation: ringPulse 4s ease-in-out infinite 1s;
+}
+
+@keyframes ringPulse {
+  0%, 100% { transform: scale(1); opacity: 0.3; }
+  50% { transform: scale(1.08); opacity: 0.7; }
+}
+
+.brain-orb {
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  /* WHY: Multiple layered gradients + box-shadows create a glowing neural orb without needing an image */
+  background:
+    radial-gradient(circle at 35% 35%, rgba(96, 165, 250, 0.4) 0%, transparent 50%),
+    radial-gradient(circle at 65% 60%, rgba(124, 58, 237, 0.3) 0%, transparent 50%),
+    radial-gradient(circle at 50% 50%, rgba(59, 130, 246, 0.2) 0%, transparent 70%),
+    linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #0f172a 100%);
+  box-shadow:
+    0 0 60px rgba(59, 130, 246, 0.25),
+    0 0 120px rgba(124, 58, 237, 0.15),
+    inset 0 0 40px rgba(59, 130, 246, 0.1);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: box-shadow 0.4s, transform 0.4s;
+  position: relative;
+  overflow: hidden;
+}
+
+.brain-orb:hover {
+  box-shadow:
+    0 0 80px rgba(59, 130, 246, 0.4),
+    0 0 160px rgba(124, 58, 237, 0.25),
+    inset 0 0 60px rgba(59, 130, 246, 0.15);
+  transform: scale(1.05);
+}
+
+/* WHY: Rotating conic gradient simulates neural activity / data processing */
+.brain-orb::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(59, 130, 246, 0.15) 60deg,
+    transparent 120deg,
+    rgba(124, 58, 237, 0.1) 200deg,
+    transparent 280deg,
+    rgba(96, 165, 250, 0.12) 340deg,
+    transparent 360deg
+  );
+  animation: brainSpin 12s linear infinite;
+}
+
+@keyframes brainSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.brain-label {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: white;
+  text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+  position: relative;
+  z-index: 2;
+}
+
+.brain-sublabel {
+  font-size: 10px;
+  font-weight: 500;
+  color: #93c5fd;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  margin-top: 4px;
+  position: relative;
+  z-index: 2;
+}
+
+/* ─── Department Nodes ─── */
+.dept-node {
+  position: absolute;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.dept-node:hover {
+  transform: scale(1.12);
+  z-index: 20;
+}
+
+.dept-circle {
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #1e3a8a, #1e40af);
+  border: 2px solid rgba(59, 130, 246, 0.3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.4),
+    0 0 20px rgba(59, 130, 246, 0.1);
+  transition: all 0.4s;
+  position: relative;
+}
+
+.dept-node:hover .dept-circle {
+  border-color: rgba(96, 165, 250, 0.6);
+  box-shadow:
+    0 8px 32px rgba(0, 0, 0, 0.4),
+    0 0 40px rgba(59, 130, 246, 0.25);
+  background: linear-gradient(135deg, #1e40af, #2563eb);
+}
+
+.dept-circle .dept-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: white;
+  text-align: center;
+  line-height: 1.3;
+  padding: 0 8px;
+}
+
+.dept-emoji {
+  position: absolute;
+  /* WHY: Offset outside the circle to match the reference image layout */
+  font-size: 32px;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
+  transition: transform 0.3s;
+}
+
+.dept-node:hover .dept-emoji {
+  transform: scale(1.2);
+}
+
+/* ─── Expanded Detail Panel ─── */
+.dept-detail {
+  position: absolute;
+  width: 280px;
+  background: rgba(15, 23, 42, 0.95);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  border-radius: 16px;
+  padding: 20px;
+  z-index: 50;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.9) translateY(8px);
+  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.dept-detail.active {
+  opacity: 1;
+  pointer-events: auto;
+  transform: scale(1) translateY(0);
+}
+
+.dept-detail h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #60a5fa;
+  margin-bottom: 4px;
+}
+
+.dept-detail .detail-people {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 12px;
+}
+
+.dept-detail .detail-section {
+  margin-bottom: 10px;
+}
+
+.dept-detail .detail-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.dept-detail ul {
+  list-style: none;
+  padding: 0;
+}
+
+.dept-detail li {
+  font-size: 12px;
+  color: #cbd5e1;
+  padding: 2px 0;
+  padding-left: 14px;
+  position: relative;
+}
+
+.dept-detail li::before {
+  content: '▸';
+  position: absolute;
+  left: 0;
+  color: #3b82f6;
+  font-size: 10px;
+}
+
+.dept-detail .model-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 100px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(124, 58, 237, 0.15);
+  border: 1px solid rgba(124, 58, 237, 0.3);
+  color: #a78bfa;
+}
+
+/* ─── Department Filter Cards Grid ─── */
+.filters-section {
+  position: relative;
+  z-index: 1;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 20px 24px 60px;
+}
+
+.filters-section .section-header {
+  text-align: center;
+  margin-bottom: 40px;
+}
+
+.filters-section .section-header h2 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+
+.filters-section .section-header p {
+  color: #94a3b8;
+  font-size: 15px;
+}
+
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+@media (max-width: 1000px) {
+  .filter-grid { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-width: 560px) {
+  .filter-grid { grid-template-columns: 1fr; }
+}
+
+.filter-card {
+  background: rgba(15, 20, 35, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(59, 130, 246, 0.1);
+  border-radius: 16px;
+  padding: 20px;
+  transition: all 0.3s ease;
+  opacity: 0;
+  transform: translateY(24px);
+}
+
+.filter-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.filter-card:hover {
+  border-color: rgba(59, 130, 246, 0.3);
+  transform: translateY(-3px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
+}
+
+.filter-card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.filter-card-emoji {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  flex-shrink: 0;
+}
+
+.filter-card-info h3 {
+  font-size: 14px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.filter-card-info .people {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.filter-card .model-tag {
+  display: inline-block;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.15);
+  color: #93c5fd;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
+.filter-card details {
+  margin-bottom: 6px;
+}
+
+.filter-card summary {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 4px 0;
+  transition: color 0.2s;
+  list-style: none;
+}
+
+/* WHY: Custom triangle marker gives consistent cross-browser expand/collapse indicator */
+.filter-card summary::before {
+  content: '▸ ';
+  color: #3b82f6;
+  transition: transform 0.2s;
+  display: inline-block;
+}
+
+.filter-card details[open] summary::before {
+  content: '▾ ';
+}
+
+.filter-card summary:hover {
+  color: white;
+}
+
+.filter-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.filter-card .detail-list {
+  list-style: none;
+  padding: 4px 0 4px 4px;
+  margin: 0;
+}
+
+.filter-card .detail-list li {
+  font-size: 12px;
+  color: #94a3b8;
+  padding: 2px 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.filter-card .detail-list li .icon {
+  flex-shrink: 0;
+  font-size: 10px;
+}
+
+.filter-card .detail-list .detect-icon { color: #60a5fa; }
+.filter-card .detail-list .output-icon { color: #34d399; }
+.filter-card .detail-list .auto-icon { color: #22c55e; }
+.filter-card .detail-list .ceo-icon { color: #a78bfa; }
+
+/* ─── Authority Levels Section ─── */
+.auth-section {
+  position: relative;
+  z-index: 1;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 20px 24px 60px;
+}
+
+.auth-section .section-header {
+  text-align: center;
+  margin-bottom: 32px;
+}
+
+.auth-section .section-header h2 {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 8px;
+}
+
+.auth-section .section-header p {
+  color: #94a3b8;
+  font-size: 15px;
+}
+
+.auth-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-card {
+  background: rgba(15, 20, 35, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(59, 130, 246, 0.1);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition: all 0.3s;
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+.auth-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.auth-card:hover {
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.auth-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.auth-card-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.auth-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.auth-name {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.auth-time {
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 100px;
+  font-weight: 600;
+}
+
+.auth-bar {
+  height: 6px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* WHY: Shimmer animation on the auth bar conveys "active/live" processing feel */
+.auth-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.12), transparent);
+  animation: authShimmer 3s ease-in-out infinite;
+}
+
+@keyframes authShimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.auth-example {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.auth-safety-note {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.06);
+  border: 1px solid rgba(239, 68, 68, 0.12);
+  font-size: 12px;
+  color: #94a3b8;
+  text-align: center;
+}
+
+.auth-safety-note strong {
+  color: #f87171;
+}
+
+/* ─── Divider ─── */
+.section-divider {
+  height: 1px;
+  max-width: 900px;
+  margin: 0 auto;
+  background: linear-gradient(90deg, transparent, rgba(59, 130, 246, 0.15), transparent);
+}
+
+/* ─── "Middle Out" Explanation Section ─── */
+.explain-section {
+  position: relative;
+  z-index: 1;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 40px 24px 100px;
+}
+
+.explain-card {
+  background: rgba(15, 20, 35, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(59, 130, 246, 0.1);
+  border-radius: 16px;
+  padding: 40px;
+  margin-bottom: 24px;
+  transition: all 0.3s;
+}
+
+.explain-card:hover {
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.explain-card h2 {
+  font-size: 24px;
+  font-weight: 800;
+  margin-bottom: 16px;
+  letter-spacing: -0.02em;
+}
+
+.explain-card h2 .gradient-text {
+  background: linear-gradient(135deg, #3b82f6, #a78bfa);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.explain-card p {
+  color: #94a3b8;
+  line-height: 1.7;
+  font-size: 15px;
+  margin-bottom: 12px;
+}
+
+.explain-card .highlight {
+  color: #60a5fa;
+  font-weight: 600;
+}
+
+.flow-arrows {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 32px 0;
+  flex-wrap: wrap;
+}
+
+.flow-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.15);
+  border-radius: 12px;
+  padding: 10px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #93c5fd;
+}
+
+.flow-arrow {
+  color: #3b82f6;
+  font-size: 20px;
+}
+
+/* ─── Footer ─── */
+.footer {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  padding: 40px 24px;
+  border-top: 1px solid rgba(59, 130, 246, 0.08);
+}
+
+.footer p {
+  color: #475569;
+  font-size: 13px;
+}
+
+.footer a {
+  color: #60a5fa;
+  text-decoration: none;
+}
+
+/* ─── Responsive ─── */
+@media (max-width: 800px) {
+  .hub-spoke {
+    width: 500px;
+    height: 500px;
+  }
+  .dept-circle {
+    width: 80px;
+    height: 80px;
+  }
+  .dept-circle .dept-name { font-size: 10px; }
+  .dept-emoji { font-size: 24px; }
+  .brain-orb { width: 130px; height: 130px; }
+  .brain-center { width: 130px; height: 130px; }
+  .brain-label { font-size: 22px; }
+  .nav-links { display: none; }
+}
+
+@media (max-width: 560px) {
+  .hub-spoke {
+    width: 360px;
+    height: 360px;
+  }
+  .dept-circle {
+    width: 60px;
+    height: 60px;
+  }
+  .dept-circle .dept-name { font-size: 8px; }
+  .dept-emoji { font-size: 18px; }
+  .brain-orb { width: 100px; height: 100px; }
+  .brain-center { width: 100px; height: 100px; }
+  .brain-label { font-size: 18px; }
+  .brain-sublabel { font-size: 8px; }
+}
+</style>
+</head>
+<body>
+
+<div class="page-bg"></div>
+<div class="grid-overlay"></div>
+
+<!-- Navigation -->
+<nav class="nav">
+  <a href="index.html" class="nav-brand">
+    <div class="nav-badge">A</div>
+    <span class="nav-title">Atlas Neural Network</span>
+  </a>
+  <ul class="nav-links">
+    <li><a href="#diagram">Brain Map</a></li>
+    <li><a href="#filters">Filters</a></li>
+    <li><a href="#authority">Authority</a></li>
+    <li><a href="#middle-out">Middle-Out</a></li>
+    <li><a href="index.html">CNN Architecture →</a></li>
+  </ul>
+</nav>
+
+<!-- Hero -->
+<header class="hero">
+  <div class="hero-label">⚡ Middle-Out Intelligence</div>
+  <h1>One Brain.<br><span class="gradient-text">Eight Departments.</span></h1>
+  <p>
+    The Atlas Brain sits at the center — processing, coordinating, and learning
+    from every department simultaneously. Intelligence flows outward and inward.
+    This is middle-out architecture.
+  </p>
+</header>
+
+<!-- Hub & Spoke Diagram -->
+<section class="diagram-container" id="diagram">
+  <div class="hub-spoke" id="hubSpoke">
+
+    <!-- SVG connection lines (rendered by JS) -->
+    <svg class="connections-svg" id="connectionsSvg">
+      <defs>
+        <linearGradient id="pulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#3b82f6" stop-opacity="0"/>
+          <stop offset="50%" stop-color="#60a5fa" stop-opacity="1"/>
+          <stop offset="100%" stop-color="#7c3aed" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+    </svg>
+
+    <!-- Center Brain -->
+    <div class="brain-center">
+      <div class="brain-ring-outer"></div>
+      <div class="brain-ring-inner"></div>
+      <div class="brain-orb" id="brainOrb">
+        <span class="brain-label">ATLAS</span>
+        <span class="brain-sublabel">Central Brain</span>
+      </div>
+    </div>
+
+    <!-- Department nodes (positioned by JS) -->
+  </div>
+</section>
+
+<!-- Department Filter Cards -->
+<section class="filters-section" id="filters">
+  <div class="section-header">
+    <h2>The <span class="gradient-text">8 Department Filters</span></h2>
+    <p>Each department is a specialized neural filter — detecting patterns, producing outputs, and operating within defined authority levels.</p>
+  </div>
+  <div class="filter-grid" id="filterGrid"></div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- Authority Levels -->
+<section class="auth-section" id="authority">
+  <div class="section-header">
+    <h2><span class="gradient-text">Authority Levels</span></h2>
+    <p>Every decision has a confidence threshold. Higher stakes require higher approval.</p>
+  </div>
+  <div class="auth-grid" id="authGrid"></div>
+  <div class="auth-safety-note">
+    <strong>Safety default:</strong> Unanswered approvals default to <strong>no action</strong>. The system never acts without authorization at the required level.
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- Middle-Out Explanation -->
+<section class="explain-section" id="middle-out">
+  <div class="explain-card">
+    <h2>The <span class="gradient-text">Middle-Out</span> Concept</h2>
+    <p>
+      Traditional organizations are top-down: the CEO decides, departments execute.
+      Bottom-up orgs let frontline teams propose, leadership approves.
+      <span class="highlight">Atlas is neither.</span>
+    </p>
+    <p>
+      The Atlas Brain sits in the <span class="highlight">middle</span> — between leadership and execution.
+      It continuously ingests signals from all 8 departments, detects cross-functional patterns,
+      and pushes coordinated intelligence back outward. Decisions emerge from the center,
+      informed by the edges.
+    </p>
+    <div class="flow-arrows">
+      <div class="flow-step">📊 Departments Generate Signals</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">🧠 Brain Detects Patterns</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">⚡ Intelligence Flows Outward</div>
+    </div>
+    <p>
+      This is how convolutional neural networks work: local filters (departments) detect patterns,
+      cross-channel layers (the brain) find compound signals, and the output radiates back
+      as coordinated action. <span class="highlight">The brain doesn't command — it coordinates.</span>
+    </p>
+  </div>
+
+  <div class="explain-card">
+    <h2>Why <span class="gradient-text">This Matters</span></h2>
+    <p>
+      When Finance detects a cost spike and Training sees a certification gap in the same region,
+      a top-down org might take weeks to connect those dots. The Atlas Brain surfaces that
+      correlation in real-time and routes it to Operations for immediate action.
+    </p>
+    <p>
+      Every department is both a <span class="highlight">sensor</span> (feeding intelligence inward)
+      and an <span class="highlight">actuator</span> (executing intelligence outward).
+      The brain is the nervous system that connects them.
+    </p>
+  </div>
+</section>
+
+<!-- Footer -->
+<footer class="footer">
+  <p>Atlas Mobility — Making mobility access ubiquitous since 2009</p>
+  <p style="margin-top: 8px;">
+    <a href="index.html">View Full CNN Architecture →</a>
+  </p>
+</footer>
+
+<script>
+/* ═══════════ Department Data ═══════════ */
+const departments = [
+  {
+    id: 'finance',
+    name: 'Finance',
+    full: 'Finance',
+    emoji: '💰',
+    emojiOffset: { x: -15, y: -45 },
+    people: 'Matthias Schmuecker',
+    model: 'Opus',
+    detects: ['Cost patterns', 'Revenue anomalies', 'Cash flow signals', 'Budget variances', 'Contract economics'],
+    outputs: ['Financial reports', 'Variance analysis', 'Forecasts', 'ROI models', 'Board materials'],
+    auto: ['Routine reports', 'Variance analysis', 'Budget templates'],
+    ceo: ['Budget >$10K', 'Pricing changes', 'Capex >$5K']
+  },
+  {
+    id: 'data',
+    name: 'Data',
+    full: 'Data & Analytics',
+    emoji: '📊',
+    emojiOffset: { x: 35, y: -35 },
+    people: 'Vicki Huber (CNO)',
+    model: 'Opus',
+    detects: ['Clinical outcome trends', 'HAPI/falls patterns', 'Cross-dept correlations', 'Statistical anomalies', 'Benchmarks'],
+    outputs: ['Trend reports', 'Clinical dashboards', 'Predictive scores', 'Quality metrics'],
+    auto: ['Data summaries', 'Trend analysis', 'Anomaly flags'],
+    ceo: ['Protocol changes', 'Clinical services', 'Claims in marketing']
+  },
+  {
+    id: 'training',
+    name: 'Training',
+    full: 'Training',
+    emoji: '👩‍🏫',
+    emojiOffset: { x: 45, y: 0 },
+    people: 'Cory Barber',
+    model: 'Sonnet',
+    detects: ['Skill gaps', 'Compliance needs', 'Learning outcomes', 'Cert expirations', 'Onboarding issues'],
+    outputs: ['Completion metrics', 'Curriculum updates', 'Timelines', 'Competency assessments'],
+    auto: ['Draft materials', 'Completion reports', 'Curriculum recs'],
+    ceo: ['Cert changes', 'New programs', 'Client timelines']
+  },
+  {
+    id: 'tech',
+    name: 'Tech/\nProduct',
+    full: 'Tech / Product',
+    emoji: '📱',
+    emojiOffset: { x: 35, y: 30 },
+    people: 'David Genske, Richa Hussain',
+    model: 'Opus',
+    detects: ['Product-market fit', 'Feature requests', 'Tech debt', 'Platform health', 'Competitive gaps'],
+    outputs: ['Roadmap updates', 'Feature specs', 'Platform metrics', 'Release notes'],
+    auto: ['Product specs', 'Backlog work', 'Usage reports'],
+    ceo: ['Roadmap changes', 'Architecture', 'Vendor selections']
+  },
+  {
+    id: 'operations',
+    name: 'Operation/\nService',
+    full: 'Operations / Service',
+    emoji: '💪',
+    emojiOffset: { x: 10, y: 45 },
+    people: 'Jody Crowley, Daniel Watts, Scott Meister',
+    model: 'Sonnet',
+    detects: ['Service patterns', 'Coverage gaps', 'Equipment utilization', 'Transport bottlenecks', 'Facility outliers'],
+    outputs: ['Coverage reports', 'Staffing recs', 'Facility scorecards', 'Equipment status'],
+    auto: ['Operational reports', 'Staffing within headcount', 'Coverage alerts'],
+    ceo: ['Headcount increases', 'Capex requests', 'Safety incidents']
+  },
+  {
+    id: 'hr',
+    name: 'Recruiting/\nHR',
+    full: 'Recruiting / HR',
+    emoji: '👥',
+    emojiOffset: { x: -35, y: 30 },
+    people: 'Tyler Rey',
+    model: 'Sonnet',
+    detects: ['Talent pipeline', 'Retention risks', 'Culture indicators', 'Compliance gaps', 'Turnover trends'],
+    outputs: ['Workforce analytics', 'Hiring pipeline', 'Turnover reports', 'Compliance status'],
+    auto: ['Workforce reports', 'Job drafts', 'Policy Q&A'],
+    ceo: ['New positions', 'Comp changes', 'Policy changes']
+  },
+  {
+    id: 'it',
+    name: 'IT/\nSecurity',
+    full: 'IT / Security',
+    emoji: '🔐',
+    emojiOffset: { x: -45, y: 0 },
+    people: 'Infrastructure & Compliance',
+    model: 'Opus',
+    detects: ['Threat patterns', 'HIPAA gaps', 'Infra health', 'Access anomalies', 'Vendor risks'],
+    outputs: ['Security audits', 'HIPAA reports', 'Incident reports', 'Access control'],
+    auto: ['Security monitoring', 'Compliance reports', 'Vuln flags'],
+    ceo: ['Security policy', 'Vendor approvals', 'Data handling']
+  },
+  {
+    id: 'rd',
+    name: 'R&D/\nPrototyping',
+    full: 'R&D / Prototyping',
+    emoji: '🧪',
+    emojiOffset: { x: -35, y: -35 },
+    people: 'Lydia George, JB Leeming',
+    model: 'Opus',
+    detects: ['Innovation opps', 'Market gaps', 'Tech feasibility', 'Competitive moves', 'Growth signals'],
+    outputs: ['Prototype evals', 'Market analysis', 'Competitive intel', 'Proposals'],
+    auto: ['Market research', 'Competitive analysis', 'Content drafts'],
+    ceo: ['New products', 'Partnerships', 'Pricing strategies']
+  }
+];
+
+/* ═══════════ Build the diagram ═══════════ */
+const hub = document.getElementById('hubSpoke');
+const svg = document.getElementById('connectionsSvg');
+let activeDetail = null;
+
+function buildDiagram() {
+  const hubRect = hub.getBoundingClientRect();
+  const cx = hub.offsetWidth / 2;
+  const cy = hub.offsetHeight / 2;
+  /* WHY: Radius is 38% of container width so nodes don't clip at edges on all screen sizes */
+  const radius = hub.offsetWidth * 0.38;
+
+  // Clear existing nodes (but keep SVG defs)
+  hub.querySelectorAll('.dept-node').forEach(n => n.remove());
+  // Clear SVG lines (keep defs)
+  svg.querySelectorAll('line').forEach(l => l.remove());
+
+  departments.forEach((dept, i) => {
+    /* WHY: Start from -90° (top) and distribute evenly around the circle */
+    const angle = ((2 * Math.PI) / departments.length) * i - Math.PI / 2;
+    const nx = cx + radius * Math.cos(angle);
+    const ny = cy + radius * Math.sin(angle);
+
+    // Draw SVG connection lines
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', cx);
+    line.setAttribute('y1', cy);
+    line.setAttribute('x2', nx);
+    line.setAttribute('y2', ny);
+    line.classList.add('spoke-line');
+    line.id = `line-${dept.id}`;
+    svg.appendChild(line);
+
+    // Animated pulse line
+    const pulse = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    pulse.setAttribute('x1', cx);
+    pulse.setAttribute('y1', cy);
+    pulse.setAttribute('x2', nx);
+    pulse.setAttribute('y2', ny);
+    pulse.classList.add('spoke-pulse');
+    /* WHY: Stagger animation delay per node so pulses don't all fire simultaneously */
+    pulse.style.animationDelay = `${i * 0.35}s`;
+    svg.appendChild(pulse);
+
+    // Create department node
+    const node = document.createElement('div');
+    node.className = 'dept-node';
+    node.style.left = `${nx}px`;
+    node.style.top = `${ny}px`;
+    /* WHY: translate(-50%, -50%) centers the node on its calculated position */
+    node.style.transform = 'translate(-50%, -50%)';
+    node.dataset.dept = dept.id;
+
+    // Circle with name
+    const circle = document.createElement('div');
+    circle.className = 'dept-circle';
+    circle.innerHTML = `<span class="dept-name">${dept.name}</span>`;
+
+    // Emoji positioned outside circle
+    const emoji = document.createElement('span');
+    emoji.className = 'dept-emoji';
+    emoji.textContent = dept.emoji;
+    emoji.style.top = `${dept.emojiOffset.y}px`;
+    emoji.style.left = `${dept.emojiOffset.x > 0 ? '' : ''}`;
+    // Position emoji relative to circle
+    if (dept.emojiOffset.x >= 0) {
+      emoji.style.right = `${-dept.emojiOffset.x - 20}px`;
+    } else {
+      emoji.style.left = `${dept.emojiOffset.x - 20}px`;
+    }
+    emoji.style.top = `${dept.emojiOffset.y}px`;
+
+    // Detail panel
+    const detail = document.createElement('div');
+    detail.className = 'dept-detail';
+    detail.id = `detail-${dept.id}`;
+
+    // Position detail panel based on which side of the diagram the node is on
+    if (nx > cx) {
+      detail.style.left = '120px';
+    } else {
+      detail.style.right = '120px';
+    }
+    if (ny > cy) {
+      detail.style.bottom = '60px';
+    } else {
+      detail.style.top = '60px';
+    }
+
+    detail.innerHTML = `
+      <h3>${dept.name.replace(/\n/g, ' ')}</h3>
+      <div class="detail-people">${dept.people} · <span class="model-badge">${dept.model}</span></div>
+      <div class="detail-section">
+        <div class="detail-label">Pattern Detection</div>
+        <ul>${dept.detects.map(d => `<li>${d}</li>`).join('')}</ul>
+      </div>
+      <div class="detail-section">
+        <div class="detail-label">Outputs</div>
+        <ul>${dept.outputs.map(o => `<li>${o}</li>`).join('')}</ul>
+      </div>
+    `;
+
+    node.appendChild(circle);
+    node.appendChild(emoji);
+    node.appendChild(detail);
+    hub.appendChild(node);
+
+    // Click to toggle detail
+    node.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const isActive = detail.classList.contains('active');
+
+      // Close any open detail
+      document.querySelectorAll('.dept-detail.active').forEach(d => d.classList.remove('active'));
+      document.querySelectorAll('.spoke-line').forEach(l => {
+        l.style.stroke = '';
+        l.style.strokeWidth = '';
+      });
+
+      if (!isActive) {
+        detail.classList.add('active');
+        // Highlight the connection line
+        const spokeLine = document.getElementById(`line-${dept.id}`);
+        spokeLine.style.stroke = 'rgba(96, 165, 250, 0.6)';
+        spokeLine.style.strokeWidth = '3';
+      }
+    });
+  });
+}
+
+// Close details when clicking outside
+document.addEventListener('click', () => {
+  document.querySelectorAll('.dept-detail.active').forEach(d => d.classList.remove('active'));
+  document.querySelectorAll('.spoke-line').forEach(l => {
+    l.style.stroke = '';
+    l.style.strokeWidth = '';
+  });
+});
+
+// Build on load and resize
+buildDiagram();
+window.addEventListener('resize', buildDiagram);
+
+/* ═══════════ Filter Card Grid ═══════════ */
+const filterGrid = document.getElementById('filterGrid');
+departments.forEach((d, i) => {
+  const card = document.createElement('div');
+  card.className = 'filter-card';
+  /* WHY: Stagger transition delay per card for cascade reveal effect */
+  card.style.transitionDelay = `${i * 0.08}s`;
+
+  card.innerHTML = `
+    <div class="filter-card-header">
+      <div class="filter-card-emoji">${d.emoji}</div>
+      <div class="filter-card-info">
+        <h3>${d.full}</h3>
+        <span class="people">${d.people}</span>
+      </div>
+    </div>
+    <span class="model-tag">Claude ${d.model}</span>
+    <details class="mb-1.5">
+      <summary>Pattern Detection</summary>
+      <ul class="detail-list">${d.detects.map(x => `<li><span class="icon detect-icon">&#9673;</span>${x}</li>`).join('')}</ul>
+    </details>
+    <details>
+      <summary>Feature Map Output</summary>
+      <ul class="detail-list">${d.outputs.map(x => `<li><span class="icon output-icon">&#8594;</span>${x}</li>`).join('')}</ul>
+    </details>
+    <details>
+      <summary>Autonomous (L0\u2013L2)</summary>
+      <ul class="detail-list">${d.auto.map(x => `<li><span class="icon auto-icon">&#10003;</span>${x}</li>`).join('')}</ul>
+    </details>
+    <details>
+      <summary>CEO Approval (L4+)</summary>
+      <ul class="detail-list">${d.ceo.map(x => `<li><span class="icon ceo-icon">&#9650;</span>${x}</li>`).join('')}</ul>
+    </details>
+  `;
+  filterGrid.appendChild(card);
+});
+
+/* ═══════════ Authority Levels ═══════════ */
+const authLevels = [
+  { lv: 'L0', name: 'Autonomous',  c: '#22c55e', t: 'Immediate', w: '100%', ex: 'Reports, research, dashboards' },
+  { lv: 'L1', name: 'Inform',      c: '#10b981', t: '1 hour',    w: '83%',  ex: 'Draft content, flag anomalies' },
+  { lv: 'L2', name: 'Peer Review', c: '#3b82f6', t: '4 hours',   w: '67%',  ex: 'Cross-dept validation' },
+  { lv: 'L3', name: 'Manager',     c: '#6366f1', t: '24 hours',  w: '50%',  ex: 'Expenses $500\u2013$5K, job posts' },
+  { lv: 'L4', name: 'CEO',         c: '#8b5cf6', t: '48 hours',  w: '33%',  ex: '$5K\u2013$25K, pricing, protocols' },
+  { lv: 'L5', name: 'Human Only',  c: '#ef4444', t: 'Human',     w: '17%',  ex: 'Terminations, adverse events, >$25K' }
+];
+
+const authGrid = document.getElementById('authGrid');
+authLevels.forEach((a, i) => {
+  const card = document.createElement('div');
+  card.className = 'auth-card';
+  card.style.transitionDelay = `${i * 0.1}s`;
+
+  card.innerHTML = `
+    <div class="auth-badge" style="background:${a.c}15;color:${a.c}">${a.lv}</div>
+    <div class="auth-card-body">
+      <div class="auth-card-top">
+        <span class="auth-name" style="color:${a.c}">${a.name}</span>
+        <span class="auth-time" style="color:${a.c};border:1px solid ${a.c}33;background:${a.c}08">${a.t}</span>
+      </div>
+      <div class="auth-bar" style="width:${a.w};background:${a.c}30"></div>
+      <span class="auth-example">${a.ex}</span>
+    </div>
+  `;
+  authGrid.appendChild(card);
+});
+
+/* ═══════════ Scroll Reveal ═══════════ */
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(el => {
+    if (el.isIntersecting) el.target.classList.add('visible');
+  });
+}, { threshold: 0.08, rootMargin: '0px 0px -40px 0px' });
+
+document.querySelectorAll('.filter-card, .auth-card').forEach(el => observer.observe(el));
+
+/* ═══════════ Nav Scroll Highlight ═══════════ */
+window.addEventListener('scroll', () => {
+  let current = '';
+  document.querySelectorAll('section[id]').forEach(s => {
+    if (scrollY >= s.offsetTop - 100) current = s.id;
+  });
+  document.querySelectorAll('nav a').forEach(a => {
+    a.style.color = a.getAttribute('href') === '#' + current ? '#e2e8f0' : '';
+  });
+});
+</script>
+
+</body>
+</html>
